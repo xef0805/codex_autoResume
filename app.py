@@ -27,7 +27,7 @@ class App:
         self.chats = []
         self.files = []
         root.title("Codex 续跑助手")
-        root.iconbitmap(str(ROOT / "assistant.ico"))
+        root.iconbitmap(str(ROOT / "robot-blue.ico"))
         root.configure(bg="white")
         root.option_add("*Font", "{Microsoft YaHei UI} 10")
         ink, muted, green = "#182522", "#596964", "#00785f"
@@ -51,7 +51,7 @@ class App:
                              activebackground="#dceee7", disabledforeground="#a9bfba")
 
         header = row()
-        self.logo = tk.PhotoImage(file=str(ROOT / "assistant.png"))
+        self.logo = tk.PhotoImage(file=str(ROOT / "robot-blue.png"))
         ttk.Label(header, image=self.logo).pack(side="left", padx=(0, 10))
         ttk.Label(header, text="Codex 续跑助手", font=("Microsoft YaHei UI", 15, "bold")).pack(side="left")
         self.quota = tk.StringVar(value="正在连接 Codex…")

@@ -1,4 +1,4 @@
-# ![助手图标](assistant.png) Codex 额度恢复续跑助手
+# ![助手图标](robot-blue.png) Codex 额度恢复续跑助手
 
 > **自用项目**：仅供本人在自己的 Windows 和 Codex 环境中使用，不保证其他设备或后续版本兼容。
 
