@@ -4,11 +4,17 @@ import json
 import re
 from pathlib import Path
 
-RESUME_PROMPT = (
-    "这是你此前授权的额度恢复后自动续跑。请先核对原任务目标、已有文件和已完成的操作，"
-    "仅继续尚未完成的工作，避免重复执行。保持原有范围与权限。"
-    "如果用户已要求停止、工作已完成，或下一步需要用户的关键决定或授权，请停下说明。"
-)
+def resume_prompt(message="", files=()):
+    prompt = message.strip() or "继续"
+    if not files:
+        return prompt
+    paths = []
+    for file in files:
+        path = Path(file).absolute()
+        if not path.is_file():
+            raise StopMonitoring(f"文件不可用，未发送。请重新选择后开启监控：{path}")
+        paths.append(str(path))
+    return prompt + "\n\n请先查看以下本机图片或文件，再执行上述要求。若无法读取，请说明并暂停。\n" + "\n".join("- " + path for path in paths)
 
 
 class StopMonitoring(RuntimeError):
@@ -67,9 +73,11 @@ def quota_description(usage):
 
 
 class Monitor:
-    def __init__(self, state_path, rpc, stopped):
+    def __init__(self, state_path, rpc, stopped, message='', files=()):
         self.path = Path(state_path)
         self.rpc = rpc
+        self.message = message
+        self.files = tuple(files)
         self.stopped = stopped
         self.current_usage = None
         self.state = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
@@ -147,6 +155,7 @@ class Monitor:
             return "已确认额度中断，等待恢复（预计北京时间 {}）".format(when)
         if not ordinary_usage_ready(usage):
             return "5 小时额度已变化，但账号仍不可用（可能受周额度等限制），继续等待"
+        prompt = resume_prompt(self.message, self.files)
         # Re-read immediately before sending: manual continuation or stopping cancels this retry.
         confirm = self.read_latest()
         newest = (confirm.get("turns") or [{}])[0]
@@ -164,7 +173,7 @@ class Monitor:
             return "监控已停止"
         try:
             result = self.rpc("send_message_to_thread", {
-                "threadId": self.state["threadId"], "hostId": "local", "prompt": RESUME_PROMPT,
+                "threadId": self.state["threadId"], "hostId": "local", "prompt": prompt,
             })
             if result.get("isError") or result.get("error"):
                 raise RuntimeError("续跑请求未确认成功。")

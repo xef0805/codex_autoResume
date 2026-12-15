@@ -87,7 +87,8 @@ def pipe_call(tool, arguments):
 def call(tool, arguments):
     # A child process provides a hard timeout for a stalled Windows pipe.
     result = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), tool, json.dumps(arguments)],
+        [sys.executable, str(Path(__file__).resolve()), tool],
+        input=json.dumps(arguments, ensure_ascii=False),
         capture_output=True, text=True, encoding="utf-8", timeout=35,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
@@ -99,7 +100,7 @@ def call(tool, arguments):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     try:
-        print(json.dumps(pipe_call(sys.argv[1], json.loads(sys.argv[2])), ensure_ascii=False))
+        print(json.dumps(pipe_call(sys.argv[1], json.loads(sys.stdin.buffer.read())), ensure_ascii=False))
     except Exception as error:
         print(str(error))
         sys.exit(1)

@@ -78,6 +78,42 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.desktop.messages[0]["threadId"], "selected-thread")
         self.assertNotIn("model", self.desktop.messages[0])
 
+    def test_default_prompt(self):
+        self.recover()
+        self.monitor.tick()
+        self.assertEqual(self.desktop.messages[0]["prompt"], "继续")
+
+    def test_custom_prompt(self):
+        self.monitor.message = "检查结果\n再继续"
+        self.recover()
+        self.monitor.tick()
+        self.assertEqual(self.desktop.messages[0]["prompt"], self.monitor.message)
+
+    def test_local_references(self):
+        files = [self.path.parent / name for name in ("示例 图.png", "笔记.pdf")]
+        for path in files:
+            path.touch()
+        monitor = Monitor(self.path, self.desktop, self.stop, "  ", files)
+        self.recover()
+        monitor.tick()
+        prompt = self.desktop.messages[0]["prompt"]
+        self.assertTrue(prompt.startswith("继续\n"))
+        for path in files:
+            self.assertIn(str(path), prompt)
+            self.assertNotIn(path.name, self.path.read_text(encoding="utf8"))
+
+    def test_missing_file_stops_before_reservation(self):
+        path = self.path.parent / "example.png"
+        path.touch()
+        monitor = Monitor(self.path, self.desktop, self.stop, "检查", [path])
+        monitor.tick()
+        path.unlink()
+        self.recover()
+        with self.assertRaises(StopMonitoring):
+            monitor.tick()
+        self.assertEqual(self.desktop.messages, [])
+        self.assertFalse(monitor.state.get("attempts"))
+
     def test_depleted_waits_without_model_calls(self):
         for _ in range(3):
             self.monitor.tick()

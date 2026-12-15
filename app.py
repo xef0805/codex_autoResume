@@ -9,10 +9,10 @@ import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from bridge import call
-from core import Monitor, StopMonitoring, quota_description
+from core import resume_prompt, Monitor, StopMonitoring, quota_description
 
 ROOT = Path(__file__).resolve().parent
 
@@ -25,40 +25,101 @@ class App:
         self.stopped.set()
         self.worker = None
         self.chats = []
-        root.title("Codex 额度恢复续跑助手")
-        root.geometry("760x540")
-        root.minsize(640, 480)
+        self.files = []
+        root.title("Codex 续跑助手")
+        root.iconbitmap(str(ROOT / "assistant.ico"))
+        root.configure(bg="white")
         root.option_add("*Font", "{Microsoft YaHei UI} 10")
+        ink, muted, green = "#182522", "#596964", "#00785f"
         style = ttk.Style()
         style.theme_use("vista")
-        frame = ttk.Frame(root, padding=22)
+        style.configure("TFrame", background="white")
+        style.configure("TLabel", background="white", foreground=ink)
+        style.configure("Muted.TLabel", foreground=muted)
+        frame = ttk.Frame(root, padding=(24, 18))
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="额度恢复后，继续原任务", font=("Microsoft YaHei UI", 18, "bold")).pack(anchor="w")
-        ttk.Label(frame, text="额度用完后再打开，选择中断的聊天并开启监控。", padding=(0, 8, 0, 16)).pack(anchor="w")
-        row = ttk.Frame(frame)
-        row.pack(fill="x")
-        self.choice = ttk.Combobox(row, state="readonly")
-        self.choice.pack(side="left", fill="x", expand=True)
-        self.refresh_button = ttk.Button(row, text="刷新聊天", command=self.refresh)
-        self.refresh_button.pack(side="right", padx=(10, 0))
+
+        def row(top=0):
+            line = ttk.Frame(frame)
+            line.pack(fill="x", pady=(top, 0))
+            return line
+
+        def action(parent, text, command, primary=False):
+            return tk.Button(parent, text=text, command=command, relief="flat", bd=0,
+                             cursor="hand2", padx=14, pady=6, highlightthickness=0,
+                             fg="white" if primary else ink, bg=green if primary else "#eff4f2",
+                             activebackground="#dceee7", disabledforeground="#a9bfba")
+
+        header = row()
+        self.logo = tk.PhotoImage(file=str(ROOT / "assistant.png"))
+        ttk.Label(header, image=self.logo).pack(side="left", padx=(0, 10))
+        ttk.Label(header, text="Codex 续跑助手", font=("Microsoft YaHei UI", 15, "bold")).pack(side="left")
         self.quota = tk.StringVar(value="正在连接 Codex…")
-        ttk.Label(frame, textvariable=self.quota, padding=(0, 12)).pack(anchor="w")
-        row = ttk.Frame(frame)
-        row.pack(fill="x")
-        self.start_button = ttk.Button(row, text="开启监控", command=self.start, state="disabled")
+        ttk.Label(header, textvariable=self.quota, foreground=green).pack(side="right")
+        ttk.Label(row(16), text="中断的聊天").pack(side="left")
+        line = row(6)
+        self.refresh_button = action(line, "刷新", self.refresh)
+        self.refresh_button.pack(side="right", padx=(10, 0))
+        self.choice = ttk.Combobox(line, state="readonly", width=45)
+        self.choice.pack(side="left", fill="x", expand=True, ipady=4)
+        line = row(14)
+        ttk.Label(line, text="续跑消息").pack(side="left")
+        ttk.Label(line, text="留空发送「继续」", style="Muted.TLabel").pack(side="right")
+        self.message = tk.Text(frame, height=3, width=50, wrap="char", undo=True,
+                               bg="#f5f8f7", fg=ink, relief="flat", padx=10, pady=8)
+        self.message.pack(fill="x", pady=(6, 8))
+        line = row()
+        self.add_button = action(line, "＋ 图片或文件", self.add_files)
+        self.add_button.pack(side="left")
+        self.remove_button = action(line, "移除选中", self.remove_files)
+        self.remove_button.pack(side="right")
+        self.remove_button.configure(state="disabled")
+        ttk.Label(line, text="发送本机路径，保留原文件", style="Muted.TLabel").pack(side="left", padx=10)
+        self.file_box = tk.Listbox(frame, height=3, width=45, selectmode="extended", exportselection=False,
+                                   relief="flat", bg="#f5f8f7", fg=ink, selectbackground=green)
+        self.controls = row(16)
+        self.start_button = action(self.controls, "开启监控", self.start, True)
         self.start_button.pack(side="left")
-        self.stop_button = ttk.Button(row, text="停止监控", command=self.stop, state="disabled")
-        self.stop_button.pack(side="left", padx=10)
-        self.test_button = ttk.Button(row, text="模拟验证", command=self.simulate)
+        self.stop_button = action(self.controls, "停止监控", self.stop)
+        self.stop_button.pack(side="left", padx=8)
+        self.test_button = action(self.controls, "模拟验证", self.simulate)
         self.test_button.pack(side="right")
-        self.status = tk.StringVar(value="未绑定聊天，监控关闭")
-        ttk.Label(frame, textvariable=self.status, wraplength=680, padding=(0, 15)).pack(anchor="w")
-        self.log = tk.Text(frame, height=9, wrap="word", relief="solid", borderwidth=1, state="disabled")
-        self.log.pack(fill="both", expand=True)
-        ttk.Label(frame, text="每 60 秒检查一次；需电脑保持唤醒、Codex 和本窗口保持运行。\n停止监控不会中断已开始的任务。关闭窗口会停止监控。", padding=(0, 12, 0, 0)).pack(anchor="w")
+        self.status = tk.StringVar(value="请选择聊天，设置消息后开启监控")
+        ttk.Label(row(14), textvariable=self.status, wraplength=550, foreground=green).pack(anchor="w")
+        ttk.Label(frame, text="每 60 秒检查一次。请保持电脑唤醒，关闭窗口会停止监控。", style="Muted.TLabel").pack(side="bottom", anchor="w", pady=(12, 0))
+        self.log = tk.Text(frame, height=4, width=45, wrap="char", relief="flat", bg="#f5f8f7",
+                           fg=muted, padx=10, pady=6, state="disabled")
+        self.log.pack(fill="both", expand=True, pady=(8, 0))
+        self.set_running(False)
+        root.update_idletasks()
+        root.minsize(max(600, root.winfo_reqwidth()), root.winfo_reqheight())
+        root.geometry(f"{max(640, root.winfo_reqwidth())}x{root.winfo_reqheight()+70}")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.drain)
         self.refresh()
+
+    def add_files(self):
+        for name in filedialog.askopenfilenames(title="选择图片或文件"):
+            path = Path(name)
+            if path not in self.files:
+                self.files.append(path)
+        self.show_files()
+
+    def remove_files(self):
+        for index in reversed(self.file_box.curselection()):
+            del self.files[index]
+        self.show_files()
+
+    def show_files(self):
+        self.file_box.delete(0, "end")
+        for path in self.files:
+            self.file_box.insert("end", f"{path.name}    ·    {path.parent}")
+        if self.files:
+            self.file_box.configure(height=min(3, len(self.files)))
+            self.file_box.pack(before=self.controls, fill="x", pady=(6, 0))
+        else:
+            self.file_box.pack_forget()
+        self.remove_button.configure(state="normal" if self.files else "disabled")
 
     def background(self, task):
         threading.Thread(target=task, daemon=True).start()
@@ -83,12 +144,19 @@ class App:
             messagebox.showinfo("选择聊天", "请先选择要监控的聊天。")
             return
         target = self.chats[index]
+        message = self.message.get("1.0", "end-1c")
+        files = tuple(self.files)
+        try:
+            resume_prompt(message, files)
+        except StopMonitoring as error:
+            messagebox.showwarning("无法开启监控", str(error))
+            return
         self.stopped.clear()
         self.set_running(True)
         self.status.set("正在开启监控…")
         def watch():
             try:
-                monitor = Monitor(ROOT / "state.json", call, self.stopped)
+                monitor = Monitor(ROOT / "state.json", call, self.stopped, message, files)
                 quota = monitor.bind(target["id"])
                 self.events.put(("quota", quota))
                 self.events.put(("status", "已开启监控：" + target["title"]))
@@ -121,6 +189,9 @@ class App:
         self.start_button.configure(state="disabled" if running or not self.chats else "normal")
         self.stop_button.configure(state="normal" if running else "disabled")
         self.refresh_button.configure(state="disabled" if running else "normal")
+        for widget in (self.message, self.add_button, self.file_box):
+            widget.configure(state="disabled" if running else "normal")
+        self.remove_button.configure(state="normal" if self.files and not running else "disabled")
         self.choice.configure(state="disabled" if running else "readonly")
         self.test_button.configure(state="disabled" if running else "normal")
 
@@ -137,9 +208,15 @@ class App:
         while not self.events.empty():
             event, value = self.events.get()
             if event == "loaded":
+                index = self.choice.current()
+                previous = self.chats[index]["id"] if index >= 0 else None
                 self.chats, quota = value
                 self.choice.configure(values=[chat["title"] + "  [" + chat["id"][-6:] + "]" for chat in self.chats])
                 self.choice.set("")
+                for i, chat in enumerate(self.chats):
+                    if chat["id"] == previous:
+                        self.choice.current(i)
+                        break
                 self.quota.set(quota)
                 self.set_running(False)
                 self.record("连接成功；请选择聊天后开启监控。")
